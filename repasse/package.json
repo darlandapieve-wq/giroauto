@@ -1,6 +1,6 @@
 {
   "name": "giroauto-repasse",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "description": "Retransmissor de anúncios de veículos entre grupos do WhatsApp",
   "main": "src/server.js",
   "scripts": {

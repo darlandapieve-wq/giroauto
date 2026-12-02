@@ -3,7 +3,7 @@
 import pino from 'pino'
 import QRCode from 'qrcode'
 import makeWASocket, {
-  DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage, Browsers,
+  DisconnectReason, fetchLatestBaileysVersion, DEFAULT_CONNECTION_CONFIG, downloadMediaMessage, Browsers,
   isJidGroup, isJidStatusBroadcast, jidNormalizedUser, areJidsSameUser, makeCacheableSignalKeyStore, BufferJSON, normalizeMessageContent
 } from 'baileys'
 import { q, um } from './db.js'
@@ -38,6 +38,14 @@ const logger = {
 }
 const loggerMudo = pino({ level: 'silent' })
 export const whatsappDesligado = () => process.env.WHATSAPP_DESLIGADO === '1'
+
+// Versão do WhatsApp Web anunciada na conexão (ver iniciar()). Padrão: a do Baileys instalado.
+export async function versaoWhatsApp (pedida = process.env.WA_VERSAO) {
+  const v = String(pedida || '').trim()
+  if (v === 'ultima') return (await fetchLatestBaileysVersion().catch(() => ({}))).version || DEFAULT_CONNECTION_CONFIG.version
+  if (/^\d+\.\d+\.\d+$/.test(v)) return v.split('.').map(Number)
+  return DEFAULT_CONNECTION_CONFIG.version
+}
 const conexoes = new Map() // contaId -> Conexao
 
 // desembrulha mensagens temporárias, de visualização única, editadas e as fotos de ÁLBUM
@@ -217,7 +225,11 @@ class Conexao {
     this.parado = false
     const { state, saveCreds } = await usarAuthDoBanco(this.contaId)
     if (!this.trava.minha || this.parado) return
-    const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }))
+    // v0.9.5: usa a versão do WhatsApp Web que vem com o Baileys instalado (a que ele sabe falar). Antes baixava sempre
+    // a "mais recente" do GitHub do Baileys; em 29/11/2026 ela mudou para acompanhar o Baileys 7.0.0 e, com o
+    // 7.0.0-rc14 daqui, o WhatsApp parou de entregar as mensagens dos grupos ao vivo (desde 01/12). WA_VERSAO=ultima volta
+    // ao comportamento antigo; WA_VERSAO=2.3000.123 força uma versão.
+    const version = await versaoWhatsApp()
     this.mudar('conectando', { qr: null })
     try { this.sock?.end?.() } catch {}
     const sock = this.sock = makeWASocket({
@@ -234,7 +246,7 @@ class Conexao {
       if (u.qr) this.mudar('aguardando-qr', { qr: await QRCode.toDataURL(u.qr) })
       if (u.connection === 'open') {
         this.mudar('conectado', { qr: null, eu: { id: sock.user?.id, nome: sock.user?.name } })
-        registrar('info', 'WhatsApp conectado')
+        registrar('info', `WhatsApp conectado (versão ${(version || []).join('.') || 'padrão do Baileys'})`)
         this.ultimoEvento = Date.now()
         this.iniciarVigia()
         // o WhatsApp entrega o que chegou enquanto estava fora aos poucos; processa depois de alguns minutos

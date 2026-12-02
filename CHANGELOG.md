@@ -2,6 +2,10 @@
 
 A versão em uso aparece no rodapé do menu lateral do painel e em `/health`.
 
+## Repasse 0.9.5 — 02/12/2026
+
+- **Mensagens dos grupos voltam a chegar ao vivo.** O Repasse anunciava ao WhatsApp a versão "mais recente" do WhatsApp Web, baixada do GitHub do Baileys a cada conexão. Em 29/11 ela mudou para acompanhar o Baileys 7.0.0 e, com o 7.0.0-rc14 instalado, o WhatsApp parou de entregar as mensagens dos grupos (nada gravado desde 01/12). Agora usa a versão que vem com o Baileys instalado; `WA_VERSAO=ultima` volta ao comportamento antigo e `WA_VERSAO=2.3000.x` força outra. O log "WhatsApp conectado" mostra a versão usada.
+
 ## v2.24.1 — 02/12/2026
 
 - **Proteção contra sobrescrita do banco da Loja.** Cada servidor anota a versão da cópia do banco que baixou ou enviou por último e, antes de enviar, confere se ela continua igual no Supabase. Se outro servidor gravou por cima (o antigo, no deploy, ou o painel local com as chaves do Render), não envia: desliga o Repasse direito e reinicia para baixar a versão nova. Um servidor recém-ligado também espera 90 s (`GIROAUTO_BACKUP_INICIO_MS`) antes do primeiro envio, tempo de o antigo terminar de salvar.
