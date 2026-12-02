@@ -30,7 +30,7 @@ async function boot() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'giro-ver-'));
   tmpDirs.push(dir);
   const child = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', path.join(__dirname, '..', 'src', 'start.js')], {
-    env: { ...process.env, GIROAUTO_SKIP_ENV: '1', REPASSE_INTERNO: '0', DATA_DIR: dir, PORT: String(PORT), PUBLIC_URL: base, SUPABASE_URL: supaUrl, ...MODES[MODE], GIROAUTO_DB: '', GIROAUTO_BACKUP_QUIET_MS: '1000', GIROAUTO_BACKUP_MAX_WAIT_MS: '3000', GIROAUTO_BACKUP_GAP_MS: '0' },
+    env: { ...process.env, GIROAUTO_SKIP_ENV: '1', REPASSE_INTERNO: '0', DATA_DIR: dir, PORT: String(PORT), PUBLIC_URL: base, SUPABASE_URL: supaUrl, ...MODES[MODE], GIROAUTO_DB: '', GIROAUTO_BACKUP_QUIET_MS: '1000', GIROAUTO_BACKUP_MAX_WAIT_MS: '3000', GIROAUTO_BACKUP_GAP_MS: '0', GIROAUTO_BACKUP_INICIO_MS: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';
@@ -109,6 +109,28 @@ async function cenario(email) {
 
 test('modo Storage (chave secreta): dados continuam entre versões', async () => { MODE = 'storage'; cookie = ''; await cenario('s@x.com'); });
 test('modo banco (chave publicável + senha do servidor): dados continuam entre versões', async () => { MODE = 'banco'; cookie = ''; await cenario('b@x.com'); });
+
+// v2.24.1: dois servidores no ar (deploy, ou o painel local com as chaves do Render). Se outro gravou a cópia depois
+// que este a baixou, este NÃO envia por cima: sai (o Render reinicia e ele baixa a versão nova).
+test('não sobrescreve a cópia gravada por outro servidor', async () => {
+  MODE = 'banco'; cookie = '';
+  const s = await boot();
+  let r = await api('POST', '/api/auth/register', { loja: 'Conflito', nome: 'Teste', email: 'c@x.com', senha: '12345678' });
+  assert.equal(r.status, 200);
+  const chave = 'giroauto-dados/giroauto.db';
+  for (let i = 0; i < 50 && !mock.files.get(chave)?.updated_at; i++) await new Promise((res) => setTimeout(res, 100));
+  assert.ok(mock.files.get(chave)?.updated_at, 'primeira cópia enviada');
+  // "outro servidor" grava a cópia
+  const doOutro = Buffer.from('copia do outro servidor');
+  mock.files.set(chave, { data: doOutro, parts: 1, type: 'application/gzip', removido: false, updated_at: mock.novaVersao() });
+  const saiu = new Promise((res) => s.child.on('exit', res));
+  await api('POST', '/api/vehicles', { marca: 'Fiat', modelo: 'Uno', ano_modelo: 2015, km: 1, preco: 1 });
+  const codigo = await Promise.race([saiu, new Promise((res) => setTimeout(() => res('não saiu'), 8000))]);
+  if (codigo === 'não saiu') s.child.kill('SIGKILL');
+  assert.equal(codigo, 1, 'sai para reiniciar com a versão nova');
+  assert.match(s.log(), /alterada por outro servidor/);
+  assert.ok(mock.files.get(chave).data.equals(doOutro), 'cópia do outro servidor preservada');
+});
 
 test('não inicia com chave errada (para não sobrescrever a cópia guardada)', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'giro-bad-')); tmpDirs.push(dir);

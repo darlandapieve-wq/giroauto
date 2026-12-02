@@ -122,7 +122,30 @@ async function restore() {
   // Cópias novas vão comprimidas (gzip); as antigas, sem compressão, continuam sendo lidas.
   fs.writeFileSync(dbPath(), isGzip(snap) ? zlib.gunzipSync(snap) : snap);
   state.restoredFrom = new Date().toISOString();
+  await anotarVersaoRemota();
   return { restored: true, bytes: snap.length };
+}
+
+/* v2.24.1: proteção contra sobrescrita (deploy com dois servidores no ar, ou o painel local com as chaves do Render).
+ * Cada servidor anota a versão (updated_at) da cópia que baixou ou enviou por último. Antes de enviar, confere: se a
+ * cópia no Supabase mudou, outro servidor gravou algo que este não tem — enviar apagaria essas alterações. Então
+ * não envia, avisa (onConflito) e o start.js reinicia o processo, que baixa a versão nova. Só no modo "banco"
+ * (o de produção); no modo Storage a função não tem como saber a versão. */
+const ouvintesConflito = [];
+const onConflito = (fn) => ouvintesConflito.push(fn);
+async function versaoRemota() {
+  const info = await rpc('giro_get_info', { p_bucket: BUCKET_DATA, p_name: DB_OBJECT });
+  return info?.updated_at || null;
+}
+async function anotarVersaoRemota() {
+  if (MODE !== 'banco') return;
+  state.versao = await versaoRemota();
+}
+function conflito(remota) {
+  state.conflito = true; state.dirty = false; clearTimeout(state.timer);
+  state.lastError = `A cópia do banco no Supabase foi alterada por outro servidor (${remota || 'apagada'}; esta conhecia ${state.versao || 'nenhuma'}). Para não apagar essas alterações, este servidor não envia e vai reiniciar com a versão nova.`;
+  console.error(state.lastError);
+  for (const fn of ouvintesConflito) { try { fn(); } catch (e) { console.error('Conflito:', e.message); } }
 }
 
 const isGzip = (b) => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
@@ -132,20 +155,26 @@ const isGzip = (b) => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
 // - e nunca envia mais de uma cópia a cada 2 minutos. O desligamento (SIGTERM) sempre envia a última.
 const ms = (k, d) => (Number.isFinite(Number(process.env[k])) && process.env[k] !== '' ? Number(process.env[k]) : d);
 const QUIET_MS = ms('GIROAUTO_BACKUP_QUIET_MS', 10e3), MAX_WAIT_MS = ms('GIROAUTO_BACKUP_MAX_WAIT_MS', 60e3), MIN_GAP_MS = ms('GIROAUTO_BACKUP_GAP_MS', 120e3);
+// v2.24.1: servidor recém-ligado espera antes do 1º envio. No deploy o Render sobe o novo antes de desligar o antigo;
+// o antigo ainda envia a última cópia ao receber SIGTERM. Esperando, o novo percebe essa cópia (conflito -> reinicia
+// com ela) em vez de atropelá-la com a versão que baixou antes.
+const INICIO_MS = ms('GIROAUTO_BACKUP_INICIO_MS', 90e3);
+const INICIO = Date.now();
 function markDirty() {
-  if (!enabled()) return;
+  if (!enabled() || state.conflito) return;
   state.dirty = true;
   const now = Date.now();
   if (!state.firstDirtyAt) state.firstDirtyAt = now;
   clearTimeout(state.timer);
   let wait = Math.max(0, Math.min(QUIET_MS, MAX_WAIT_MS - (now - state.firstDirtyAt)));
   if (state.lastFlushAt) wait = Math.max(wait, MIN_GAP_MS - (now - state.lastFlushAt));
+  wait = Math.max(wait, INICIO_MS - (now - INICIO));
   state.timer = setTimeout(() => { flush().catch(() => {}); }, wait);
 }
 
 let flushing = null;
 async function flush() {
-  if (!enabled()) return;
+  if (!enabled() || state.conflito) return;
   if (flushing) await flushing;
   if (!state.dirty) return;
   flushing = (async () => {
@@ -156,7 +185,12 @@ async function flush() {
       db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
       const data = zlib.gzipSync(fs.readFileSync(tmp), { level: 9 });
       state.lastFlushAt = Date.now();
+      if (MODE === 'banco') {
+        const remota = await versaoRemota();
+        if (remota !== (state.versao ?? null)) return conflito(remota);
+      }
       await upload(BUCKET_DATA, DB_OBJECT, data, 'application/gzip');
+      await anotarVersaoRemota();
       const day = new Date().toISOString().slice(0, 10);
       if (state.lastDaily !== day) {
         await upload(BUCKET_DATA, `copias/giroauto-${day}.db`, data, 'application/gzip');
@@ -221,7 +255,8 @@ function status() {
     restored_at: state.restoredFrom,
     pending: state.dirty,
     last_error: state.lastError,
+    conflito: !!state.conflito,
   };
 }
 
-module.exports = { enabled, restore, markDirty, flush, saveMedia, ensureLocal, removeMedia, status, ensureBuckets, MIME, SAFE };
+module.exports = { enabled, restore, markDirty, flush, onConflito, saveMedia, ensureLocal, removeMedia, status, ensureBuckets, MIME, SAFE };

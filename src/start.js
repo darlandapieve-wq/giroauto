@@ -39,8 +39,12 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     console.log('Aviso: SUPABASE_URL/SUPABASE_SECRET_KEY não configurados. Os dados ficam só no disco deste servidor.');
   }
 
+  // v2.24.1: outro servidor gravou a cópia do banco depois que este a baixou (ex.: o antigo salvando no deploy).
+  // Não envia nada por cima: desliga o Repasse direito e sai; o Render reinicia e este baixa a versão nova.
+  storage.onConflito(() => { repasse.parar().then(() => process.exit(1)); });
+
   const app = require('./server');
-  storage.markDirty(); // envia a primeira cópia (inclui migrações de versão)
+  storage.markDirty(); // envia a primeira cópia (inclui migrações de versão), depois da espera de início
   const server = app.listen(config.port, () => {
     console.log(`GiroAuto rodando em ${config.publicUrl} (porta ${config.port})`);
     // só mantém acordado se o Repasse estiver aqui; a Loja sozinha pode dormir como sempre

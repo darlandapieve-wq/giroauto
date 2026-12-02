@@ -2,7 +2,9 @@
 const http = require('node:http');
 
 function createMockSupabase({ key = 'sb_secret_teste', pubKey = 'sb_publishable_teste', token = 'giro_token_teste' } = {}) {
-  const files = new Map(); // modo banco: bucket/nome -> { data, parts, type, removido }
+  const files = new Map(); // modo banco: bucket/nome -> { data, parts, type, removido, updated_at }
+  let seq = 0; // updated_at sempre diferente, como o now() do Postgres
+  const novaVersao = () => new Date(Date.UTC(2026, 0, 1) + ++seq * 1000).toISOString();
   const buckets = new Map();
   const log = [];
   const server = http.createServer(async (req, res) => {
@@ -31,13 +33,13 @@ function createMockSupabase({ key = 'sb_secret_teste', pubKey = 'sb_publishable_
       if (fn === 'giro_commit') {
         const t = files.get(k(a.p_tmp));
         if (!t || t.parts !== a.p_parts) return send(400, { message: 'envio incompleto' });
-        files.set(k(a.p_name), { data: t.data, parts: t.parts, type: a.p_type, removido: false });
-        files.set(k(a.p_tmp), { data: Buffer.alloc(0), parts: 0, removido: true });
+        files.set(k(a.p_name), { data: t.data, parts: t.parts, type: a.p_type, removido: false, updated_at: novaVersao() });
+        files.delete(k(a.p_tmp)); // como a migration 20261202230000: a linha temporária é apagada
         res.writeHead(204); return res.end();
       }
       if (fn === 'giro_get_info') {
         const f = files.get(k(a.p_name));
-        return send(200, f && !f.removido ? { size: f.data.length, content_type: f.type } : null);
+        return send(200, f && !f.removido ? { size: f.data.length, content_type: f.type, updated_at: f.updated_at || null } : null);
       }
       if (fn === 'giro_get_part') {
         const f = files.get(k(a.p_name));
@@ -68,7 +70,7 @@ function createMockSupabase({ key = 'sb_secret_teste', pubKey = 'sb_publishable_
     if (req.method === 'DELETE' && !name) { JSON.parse(body.toString()).prefixes.forEach((n) => b.delete(n)); return send(200, []); }
     return send(404, { message: 'not found' });
   });
-  return { server, buckets, files, log };
+  return { server, buckets, files, log, novaVersao };
 }
 
 module.exports = { createMockSupabase };

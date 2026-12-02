@@ -2,6 +2,12 @@
 
 A versão em uso aparece no rodapé do menu lateral do painel e em `/health`.
 
+## v2.24.1 — 02/12/2026
+
+- **Proteção contra sobrescrita do banco da Loja.** Cada servidor anota a versão da cópia do banco que baixou ou enviou por último e, antes de enviar, confere se ela continua igual no Supabase. Se outro servidor gravou por cima (o antigo, no deploy, ou o painel local com as chaves do Render), não envia: desliga o Repasse direito e reinicia para baixar a versão nova. Um servidor recém-ligado também espera 90 s (`GIROAUTO_BACKUP_INICIO_MS`) antes do primeiro envio, tempo de o antigo terminar de salvar.
+- **Resultados dentro da Gestão.** A tela Resultados (vendas, DRE, comparativos) virou a aba "Resultados" da Gestão e saiu do menu lateral; os atalhos do Painel continuam levando para ela.
+- **Supabase:** a função `giro_commit` apaga a linha temporária ao concluir um envio, em vez de deixá-la marcada como removida (migration `20261202230000_giro_commit_apaga_temporario`); os 285 registros acumulados foram limpos.
+
 ## v2.24.0 — 02/12/2026 (preparada em 25/11)
 
 - **Repasse 0.9.4 no mesmo serviço.** O código em `repasse/` foi atualizado para a 0.9.4 (diagnóstico de conexão parada) antes da troca.

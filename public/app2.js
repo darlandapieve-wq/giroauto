@@ -1224,10 +1224,24 @@
   let gTab = '';
   let docFiltro = 'andamento';
   let despMes = today().slice(0, 7);
+  // v2.24.1: Resultados (vendas, DRE, comparativos) virou aba da Gestão; a tela continua em #resultados, com as
+  // mesmas abas no topo, e saiu do menu lateral.
+  const gestaoTabs = () => {
+    const fin = can('financeiro');
+    return [fin && ['estoque', 'Estoque e margem'], ['local', 'Acompanhamento'], can('gestao') && ['res', 'Resultados'], (can('vender') || can('gestao')) && ['docs', 'Documentação'], (can('vender') || can('gestao')) && ['pend', 'Pendências'], (can('vender') || can('gestao')) && ['contatos', 'Contatos'], fin && ['desp', 'Despesas da loja'], ['parc', 'Parceiros']].filter(Boolean);
+  };
+  const gestaoTabsHtml = (ativa) => `<div class="chips tabs" style="margin-bottom:14px">${gestaoTabs().map(([k, l]) => `<button class="chip" type="button" data-gt="${k}" aria-pressed="${k === ativa}">${l}</button>`).join('')}</div>`;
+  const ligarGestaoTabs = () => $$('[data-gt]').forEach((b) => {
+    b.onclick = () => {
+      if (b.dataset.gt === 'res') return S.view === 'resultados' ? X.render() : X.go('resultados');
+      gTab = b.dataset.gt;
+      return S.view === 'gestao' ? X.render() : X.go('gestao');
+    };
+  });
   X.views.gestao = {
     async html() {
       const fin = can('financeiro');
-      const tabs = [fin && ['estoque', 'Estoque e margem'], ['local', 'Acompanhamento'], (can('vender') || can('gestao')) && ['docs', 'Documentação'], (can('vender') || can('gestao')) && ['pend', 'Pendências'], (can('vender') || can('gestao')) && ['contatos', 'Contatos'], fin && ['desp', 'Despesas da loja'], ['parc', 'Parceiros']].filter(Boolean);
+      const tabs = gestaoTabs().filter((t) => t[0] !== 'res');
       if (!tabs.some((t) => t[0] === gTab)) gTab = tabs[0][0];
       const P = await loadPartners(true);
       const V = S.vehicles.filter((v) => v.status !== 'vendido');
@@ -1328,10 +1342,10 @@
           <div class="cfields">${P.partners.length ? P.partners.map((p) => `<div class="cf"><span class="k"><b>${esc(p.nome)}</b><br><span class="sub">${esc(p.tipo_label)}</span></span><span class="v">${esc(p.contato || '')} ${esc(p.whatsapp || '')}<br><span class="sub">${p.carros} carro(s) lá agora${p.endereco ? ' · ' + esc(p.endereco) : ''}</span></span><span class="btnrow" style="gap:6px">${p.wa ? `<a class="btn sm" href="https://wa.me/${p.wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${can('parceiros') ? `<button class="btn sm" type="button" data-pe="${p.id}">Editar</button>` : ''}</span></div>`).join('') : '<div class="cf"><span class="v sub">Cadastre oficinas, funilarias, estética, lavador, lojas parceiras e despachante para saber onde cada carro está.</span></div>'}</div>`;
       }
       return `<div class="head"><div><h1>Gestão</h1><p>Estoque, margem, acompanhamento e preparação dos carros, documentos das vendas, pendências (multas, IPVA, restrições), contatos e despesas da loja. Clique no nome de um carro para ver os dados.</p></div></div>
-        <div class="chips tabs" style="margin-bottom:14px">${tabs.map(([k, l]) => `<button class="chip" type="button" data-gt="${k}" aria-pressed="${k === gTab}">${l}</button>`).join('')}</div>${body}`;
+        ${gestaoTabsHtml(gTab)}${body}`;
     },
     bind() {
-      $$('[data-gt]').forEach((b) => { b.onclick = () => { gTab = b.dataset.gt; X.render(); }; });
+      ligarGestaoTabs();
       $$('[data-loc]').forEach((b) => { b.onclick = () => locationModal(S.vehicles.find((v) => v.id === Number(b.dataset.loc))); });
       $$('[data-fin]').forEach((b) => { b.onclick = () => financeModal(Number(b.dataset.fin)); });
       $$('[data-pe]').forEach((b) => { b.onclick = () => partnerForm(PARTNERS.partners.find((p) => p.id === Number(b.dataset.pe))); });
@@ -1375,7 +1389,8 @@
       const neg = (x) => (x < 0 ? 'neg' : '');
       const grpTable = (rows, first) => (rows.length ? `<div class="table-wrap"><table class="tbl compact"><thead><tr><th>${first}</th><th class="r">Vendas</th><th class="r">Dias médios</th>${fin ? '<th class="r">Ticket</th><th class="r">Lucro</th>' : ''}</tr></thead><tbody>${rows.map((g) => `<tr><td>${esc(g.label)}</td><td class="r">${g.qtd}</td><td class="r">${g.dias_medio}</td>${fin ? `<td class="r">${brl(g.ticket)}</td><td class="r ${neg(g.lucro)}">${brl(g.lucro)}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="sub">Sem vendas no período.</p>');
       const dreRow = (l, v, cls = '') => `<tr class="${cls}"><td>${l}</td><td class="r ${neg(v)}">${brl(v)}</td></tr>`;
-      return `<div class="head"><div><h1>Resultados</h1><p>${fmtDate(d.periodo.from)} a ${fmtDate(d.periodo.to)}</p></div>${fin ? `<a class="btn" href="/api/results.csv?${q}" download>Exportar vendas (planilha)</a>` : ''}</div>
+      return `<div class="head"><div><h1>Gestão</h1><p>Resultados de ${fmtDate(d.periodo.from)} a ${fmtDate(d.periodo.to)}</p></div>${fin ? `<a class="btn" href="/api/results.csv?${q}" download>Exportar vendas (planilha)</a>` : ''}</div>
+        ${gestaoTabsHtml('res')}
         <div class="toolbar" style="flex-wrap:wrap;gap:8px">
           <div class="chips">${[['mes', 'Este mês'], ['anterior', 'Mês passado'], ['90', '90 dias'], ['ano', 'Este ano'], ['12m', '12 meses'], ['custom', 'Escolher']].map(([k2, l]) => `<button class="chip" type="button" data-rp="${k2}" aria-pressed="${R.periodo === k2}">${l}</button>`).join('')}</div>
           ${R.periodo === 'custom' ? `<input type="date" id="r-from" value="${esc(R.from)}" aria-label="De"> <input type="date" id="r-to" value="${esc(R.to)}" aria-label="Até">` : ''}
@@ -1429,6 +1444,7 @@
         <div class="panel" style="margin-top:16px"><h2>Estoque mais antigo</h2>${d.estoque.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Veículo</th><th class="r">Dias</th>${fin ? '<th class="r">Anúncio</th><th class="r">FIPE</th><th class="r">Investido</th><th class="r">Lucro previsto</th>' : ''}<th>Onde</th></tr></thead><tbody>${d.estoque.slice(0, 10).map((e) => `<tr><td><button class="vlink" type="button" data-vp="${e.id}">${esc(e.titulo)}</button><br><span class="sub">${esc(e.placa || '')} · ${esc(e.tipo_label.split(' (')[0])}</span></td><td class="r ${e.parado ? 'warn' : ''}">${e.dias}</td>${fin ? `<td class="r">${brl(e.preco)}</td><td class="r">${e.fipe ? brl(e.fipe) : '—'}</td><td class="r">${brl(e.investido)}</td><td class="r ${neg(e.lucro_previsto)}">${e.lucro_previsto !== null ? brl(e.lucro_previsto) : '—'}</td>` : ''}<td>${esc(e.local || 'Pátio')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sub">Estoque vazio.</p>'}</div>`;
     },
     bind() {
+      ligarGestaoTabs();
       $$('[data-rp]').forEach((b) => { b.onclick = () => { R.periodo = b.dataset.rp; if (R.periodo === 'custom' && !R.from) [R.from, R.to] = periodRange('mes'); X.render(); }; });
       if ($('#r-from')) { $('#r-from').onchange = () => { R.from = $('#r-from').value; X.render(); }; $('#r-to').onchange = () => { R.to = $('#r-to').value; X.render(); }; }
       $('#r-tipo') && ($('#r-tipo').onchange = () => { R.tipo = $('#r-tipo').value; X.render(); });
@@ -3425,7 +3441,7 @@
   const GRUPOS = [
     ['', ['guia']],
     ['Vender', ['estoque', 'crm', 'republicacao', 'campanhas', 'a:/fotos', 'a:/repasse/']],
-    ['Acompanhar', ['painel', 'gestao', 'resultados']],
+    ['Acompanhar', ['painel', 'gestao']],
     ['Documentos', ['contratos']],
     ['Loja', ['equipe', 'config', 'dev']],
   ];
@@ -3598,7 +3614,7 @@
     cfg.insertAdjacentHTML('beforebegin', `
       ${can('vender') || can('cadastrar') || can('gestao') ? '<button data-view="contratos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>Contratos</button>' : ''}
       <button data-view="gestao"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v16"/></svg>Gestão</button>
-      ${can('gestao') ? '<button data-view="resultados"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Resultados</button>' : ''}
+
       ${owner() ? '<button data-view="equipe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/></svg>Equipe</button>' : ''}`);
     // v2.17: GiroAuto Repasse (serviço próprio, com login próprio) em /repasse/. Por ora só para o administrador.
     if (S.me.user.is_admin && !nav.querySelector('a[href="/repasse/"]')) nav.querySelector('a.nav-link[href="/fotos"]')?.insertAdjacentHTML('afterend', '<a class="nav-link" href="/repasse/" title="Anúncios de repasse dos grupos do WhatsApp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>Repasse</a>');
@@ -3618,7 +3634,7 @@
     setTimeout(agruparMenu, 0); // depois dos itens que outros módulos acrescentam (ex.: Primeiros passos)
     crBadge();
     vozFab();
-    const atual = view === 'novo' || view === 'importar' || view === 'rapido' ? 'estoque' : view;
+    const atual = view === 'novo' || view === 'importar' || view === 'rapido' ? 'estoque' : view === 'resultados' ? 'gestao' : view;
     $$('.nav button').forEach((b) => { if (b.dataset.view === atual) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     $$('[data-bv]').forEach((b) => { if (b.dataset.bv === atual) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     if (view === 'novo') enhanceForm();
