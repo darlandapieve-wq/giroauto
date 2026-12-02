@@ -2,6 +2,10 @@
 
 A versão em uso aparece no rodapé do menu lateral do painel e em `/health`.
 
+## Repasse 0.9.6 — 02/12/2026
+
+- **Baileys 7.0.0.** A 0.9.5 voltou à versão embutida no 7.0.0-rc14 (2.3000.1043857760) e o WhatsApp passou a recusá-la (código 405: cliente desatualizado). Com o Baileys 7.0.0 (lançado em 01/12), a versão embutida é a atual (2.3000.1056491763) e o protocolo do Baileys acompanha a mudança do WhatsApp de 29/11/2026, que travou a entrega das mensagens dos grupos com o rc14.
+
 ## Repasse 0.9.5 — 02/12/2026
 
 - **Mensagens dos grupos voltam a chegar ao vivo.** O Repasse anunciava ao WhatsApp a versão "mais recente" do WhatsApp Web, baixada do GitHub do Baileys a cada conexão. Em 29/11 ela mudou para acompanhar o Baileys 7.0.0 e, com o 7.0.0-rc14 instalado, o WhatsApp parou de entregar as mensagens dos grupos (nada gravado desde 01/12). Agora usa a versão que vem com o Baileys instalado; `WA_VERSAO=ultima` volta ao comportamento antigo e `WA_VERSAO=2.3000.x` força outra. O log "WhatsApp conectado" mostra a versão usada.
