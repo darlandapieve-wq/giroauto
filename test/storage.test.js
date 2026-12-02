@@ -30,7 +30,7 @@ async function boot() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'giro-ver-'));
   tmpDirs.push(dir);
   const child = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', path.join(__dirname, '..', 'src', 'start.js')], {
-    env: { ...process.env, GIROAUTO_SKIP_ENV: '1', DATA_DIR: dir, PORT: String(PORT), PUBLIC_URL: base, SUPABASE_URL: supaUrl, ...MODES[MODE], GIROAUTO_DB: '', GIROAUTO_BACKUP_QUIET_MS: '1000', GIROAUTO_BACKUP_MAX_WAIT_MS: '3000', GIROAUTO_BACKUP_GAP_MS: '0' },
+    env: { ...process.env, GIROAUTO_SKIP_ENV: '1', REPASSE_INTERNO: '0', DATA_DIR: dir, PORT: String(PORT), PUBLIC_URL: base, SUPABASE_URL: supaUrl, ...MODES[MODE], GIROAUTO_DB: '', GIROAUTO_BACKUP_QUIET_MS: '1000', GIROAUTO_BACKUP_MAX_WAIT_MS: '3000', GIROAUTO_BACKUP_GAP_MS: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';
@@ -113,12 +113,12 @@ test('modo banco (chave publicável + senha do servidor): dados continuam entre 
 test('não inicia com chave errada (para não sobrescrever a cópia guardada)', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'giro-bad-')); tmpDirs.push(dir);
   const child = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', path.join(__dirname, '..', 'src', 'start.js')], {
-    env: { ...process.env, GIROAUTO_SKIP_ENV: '1', DATA_DIR: dir, PORT: '4778', SUPABASE_URL: supaUrl, SUPABASE_SECRET_KEY: 'errada', GIROAUTO_DB: '' },
+    env: { ...process.env, GIROAUTO_SKIP_ENV: '1', REPASSE_INTERNO: '0', DATA_DIR: dir, PORT: '4778', SUPABASE_URL: supaUrl, SUPABASE_SECRET_KEY: 'errada', GIROAUTO_DB: '' },
   });
   const code = await new Promise((r) => child.on('exit', r));
   assert.equal(code, 1);
   const c2 = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', path.join(__dirname, '..', 'src', 'start.js')], {
-    env: { ...process.env, GIROAUTO_SKIP_ENV: '1', DATA_DIR: dir, PORT: '4778', SUPABASE_URL: supaUrl, SUPABASE_KEY: 'sb_publishable_teste', GIROAUTO_STORAGE_TOKEN: 'senha_errada', GIROAUTO_DB: '' },
+    env: { ...process.env, GIROAUTO_SKIP_ENV: '1', REPASSE_INTERNO: '0', DATA_DIR: dir, PORT: '4778', SUPABASE_URL: supaUrl, SUPABASE_KEY: 'sb_publishable_teste', GIROAUTO_STORAGE_TOKEN: 'senha_errada', GIROAUTO_DB: '' },
   });
   assert.equal(await new Promise((r) => c2.on('exit', r)), 1, 'senha do servidor errada não inicia');
   assert.ok(mock.buckets.get('giroauto-dados').has('giroauto.db'));

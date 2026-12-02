@@ -3,3 +3,6 @@ data
 .env
 test
 *.zip
+repasse/node_modules
+repasse/data
+repasse/test

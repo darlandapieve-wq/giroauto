@@ -2,7 +2,12 @@
 
 A versão em uso aparece no rodapé do menu lateral do painel e em `/health`.
 
-## v2.24.0 — 25/11/2026
+## v2.24.0 — 02/12/2026 (preparada em 25/11)
+
+- **Repasse 0.9.4 no mesmo serviço.** O código em `repasse/` foi atualizado para a 0.9.4 (diagnóstico de conexão parada) antes da troca.
+- **Repasse embutido nunca abre sem senha.** Rodando como processo da Loja ele escuta em 127.0.0.1, mas atende a internet pelo proxy `/repasse`; agora (`EMBUTIDO=1`) exige `ADMIN_SENHA` e `DATABASE_URL` como na nuvem e, se faltarem, mostra "configuração pendente" em vez do painel sem login.
+- **Vigia de memória do Repasse.** Acima de `REPASSE_RSS_MAX_MB` (300) em duas medições seguidas, ou do teto `REPASSE_RSS_TETO_MB` (380), a Loja reinicia só o Repasse com SIGTERM: o WhatsApp fecha com `end()` (sem logout), a trava é liberada e o processo novo reconecta sem QR code. `/health` mostra pid, memória e reinícios do Repasse.
+- **Supabase fora do ar não derruba mais tudo.** Em 01/12 o Supabase ficou ~13 h inacessível e os dois serviços reiniciaram dezenas de vezes. Agora, em erro passageiro, a Loja tenta restaurar o banco de novo por alguns minutos (o Repasse já sobe antes, sem esperar); com chave errada continua desistindo na hora, sem nunca abrir um banco vazio.
 
 - **Repasse no mesmo serviço do Render.** Em 24/11 a cota grátis de 750 h acabou e os dois serviços foram suspensos: o Repasse ficava acordado 24 h (~744 h/mês sozinho) e a Loja gastava o resto. Agora o Repasse roda dentro do serviço "giroauto", como processo separado na porta interna 10001 (`src/repasse-processo.js`, código em `repasse/`), e a Loja fala com ele pelo mesmo proxy `/repasse`. Liga com `REPASSE_INTERNO=1`; as variáveis do Repasse entram com o prefixo `REPASSE_` (ex.: `REPASSE_DATABASE_URL`).
 - **Acordado só no horário útil.** O serviço se mantém acordado das 06:30 às 22:30 (Brasília) com um acesso a cada 10 min (`src/acordado.js`, `KEEPALIVE_JANELA`) e dorme de madrugada. Os envios do Repasse já eram só das 07:00 às 22:00, e as mensagens dos grupos que chegam de madrugada são processadas como "atrasadas" ao acordar. Às 06:25 e 06:45 o GitHub Actions acorda o serviço (`.github/workflows/acordar.yml`). Estimativa: ~500 h/mês no lugar de ~930 h.

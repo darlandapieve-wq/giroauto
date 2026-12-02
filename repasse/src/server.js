@@ -40,7 +40,9 @@ const SEGREDO = process.env.SESSAO_SEGREDO || crypto.createHash('sha256').update
 const prefixoProxy = (req) => { const p = String(req.get('x-forwarded-prefix') || ''); return /^\/[a-z0-9_-]{1,30}$/i.test(p) ? p : '' }
 
 // Na nuvem, sem as variáveis essenciais (ou sem conseguir abrir o banco), sobe só uma página explicando
-const NUVEM = HOST !== '127.0.0.1'
+// EMBUTIDO=1: processo filho do serviço da Loja (escuta em 127.0.0.1, mas é produção e atende a internet pelo
+// proxy /repasse): exige ADMIN_SENHA e DATABASE_URL como na nuvem, nunca abre o painel sem login.
+const NUVEM = HOST !== '127.0.0.1' || process.env.EMBUTIDO === '1'
 const faltando = NUVEM ? [!SENHA && 'Falta ADMIN_SENHA (senha do painel)', !process.env.DATABASE_URL && 'Falta DATABASE_URL (conexão do Supabase)'].filter(Boolean) : []
 if (!faltando.length) {
   try { await conectar() } catch (e) {

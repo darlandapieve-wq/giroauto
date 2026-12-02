@@ -115,7 +115,10 @@ app.get('/extensao.zip', (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="giroauto-extensao-${EXTENSION_VERSION}.zip"`);
   res.send(require('./zip').buildZip(files));
 });
-app.get('/health', (req, res) => res.json({ ok: true, version: VERSION }));
+app.get('/health', (req, res) => {
+  const m = process.memoryUsage();
+  res.json({ ok: true, version: VERSION, rss_mb: Math.round(m.rss / 1048576), repasse: require('./repasse-processo').status() });
+});
 app.get('/ponte', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'ponte.html')));
 app.get('/privacidade', (req, res) => res.send(pages.privacy()));
 app.get('/exclusao-de-dados', (req, res) => res.send(pages.deletion()));

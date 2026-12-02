@@ -15,7 +15,28 @@ import { comConta, contaId } from './contexto.js'
 import { quadrosDoVideo } from './fotos.js'
 import { mensagemDoAdmin, mensagemDeCliente, numeroAdmin, respostaManual } from './atendimento.js'
 
-const logger = pino({ level: 'silent' })
+// Logger do Baileys: só avisos e erros, numa linha curta (mensagem, erro e chat/id da mensagem), sem nenhum
+// outro campo do objeto — assim não vaza chave da sessão. No máximo 40 linhas a cada 10 min.
+const cotaLog = { ate: 0, n: 0, descartadas: 0 }
+function logBaileys (nivel, obj, msg) {
+  if (typeof obj === 'string') { msg = obj; obj = {} }
+  obj = obj || {}
+  const e = obj instanceof Error ? obj : (obj.err || obj.error)
+  const key = obj.key || obj.msg?.key || {}
+  const linha = [msg, e ? String(e.message || e).slice(0, 200) : '', key.remoteJid ? `chat ${key.remoteJid}` : '', key.id ? `id ${key.id}` : '']
+    .filter(Boolean).join(' · ').replace(/[A-Za-z0-9+/]{40,}={0,2}/g, '…').slice(0, 400)
+  const agora = Date.now()
+  if (agora > cotaLog.ate) { if (cotaLog.descartadas) console.log(`Baileys: ${cotaLog.descartadas} linha(s) omitidas`); cotaLog.ate = agora + 10 * 60e3; cotaLog.n = 0; cotaLog.descartadas = 0 }
+  if (++cotaLog.n > 40) { cotaLog.descartadas++; return }
+  console.log(`Baileys ${nivel}: ${linha}`)
+}
+const NIVEIS = { trace: 10, debug: 20, info: 30, warn: 40, error: 50, fatal: 60 }
+const logger = {
+  level: 'warn',
+  child () { return logger },
+  ...Object.fromEntries(Object.keys(NIVEIS).map(n => [n, NIVEIS[n] >= 40 ? (obj, msg) => logBaileys(n, obj, msg) : () => {}]))
+}
+const loggerMudo = pino({ level: 'silent' })
 export const whatsappDesligado = () => process.env.WHATSAPP_DESLIGADO === '1'
 const conexoes = new Map() // contaId -> Conexao
 
@@ -40,6 +61,7 @@ class Conexao {
     this.nomes = new Map()
     this.parado = false
     this.ultimoEvento = 0 // última mensagem/evento recebido do WhatsApp (vigia de conexão parada)
+    this.contagem = { notify: 0, append: 0, historico: 0, semConteudo: 0, motivos: {} }
     this.vigia = null
     this.idsBot = new Set() // mensagens enviadas pelo sistema (para distinguir das suas respostas à mão)
     this.trava = new Trava(id, {
@@ -233,8 +255,16 @@ class Conexao {
         }
       }
     }))
-    sock.ev.on('messages.upsert', ({ messages, type }) => { this.ultimoEvento = Date.now(); for (const m of messages) this.tratarMensagem(m, type !== 'notify') })
-    sock.ev.on('messaging-history.set', ({ messages, contacts }) => { this.guardarNomes(contacts); for (const m of messages || []) this.tratarMensagem(m, true) })
+    sock.ev.on('messages.upsert', ({ messages, type }) => {
+      this.ultimoEvento = Date.now()
+      const c = this.contagem
+      c[type] = (c[type] || 0) + messages.length
+      for (const m of messages) {
+        if (!m.message && m.messageStubType) { c.semConteudo++; const p = String(m.messageStubParameters?.[0] || m.messageStubType).slice(0, 60); c.motivos[p] = (c.motivos[p] || 0) + 1 }
+        this.tratarMensagem(m, type !== 'notify')
+      }
+    })
+    sock.ev.on('messaging-history.set', ({ messages, contacts }) => { this.contagem.historico += messages?.length || 0; this.guardarNomes(contacts); for (const m of messages || []) this.tratarMensagem(m, true) })
     sock.ev.on('contacts.upsert', (l) => this.guardarNomes(l))
     sock.ev.on('contacts.update', (l) => this.guardarNomes(l))
     sock.ev.on('groups.update', () => this.agendarSync())
@@ -243,19 +273,29 @@ class Conexao {
 
   // Conexão "zumbi": aparece conectada mas não chega nada. Os grupos fonte recebem mensagens o dia todo;
   // se ficar 40 min sem nenhum evento, reconecta.
+  // Resumo do que chegou do WhatsApp desde o último resumo (diagnóstico de conexão parada)
+  resumoRecebido () {
+    const c = this.contagem
+    const motivos = Object.entries(c.motivos).map(([k, v]) => `${k}: ${v}`).join(', ')
+    this.contagem = { notify: 0, append: 0, historico: 0, semConteudo: 0, motivos: {} }
+    return `novas ${c.notify || 0} · atrasadas ${c.append || 0} · histórico ${c.historico} · sem conteúdo ${c.semConteudo}${motivos ? ` (${motivos})` : ''}`
+  }
+
   iniciarVigia () {
     clearInterval(this.vigia)
+    let voltas = 0
     this.vigia = setInterval(() => {
       if (this.parado || !this.conectado()) return
+      if (++voltas % 6 === 0) this.ctx(() => registrar('info', `Recebido do WhatsApp em 30 min: ${this.resumoRecebido()}`))
       if (Date.now() - this.ultimoEvento > 40 * 60e3) {
         this.ultimoEvento = Date.now()
-        this.ctx(() => registrar('aviso', 'WhatsApp sem receber nada há 40 min. Reconectando…'))
+        this.ctx(() => registrar('aviso', `WhatsApp sem receber nada há 40 min (${this.resumoRecebido()}). Reconectando…`))
         this.iniciar().catch(e => this.ctx(() => registrar('erro', 'Reconectar: ' + e.message)))
       }
     }, 5 * 60e3)
   }
 
-  baixarMidia (m) { return downloadMediaMessage(m, 'buffer', {}, { logger, reuploadRequest: this.sock.updateMediaMessage }) }
+  baixarMidia (m) { return downloadMediaMessage(m, 'buffer', {}, { logger: loggerMudo, reuploadRequest: this.sock.updateMediaMessage }) }
   baixarBruto (bruto) { return this.baixarMidia(JSON.parse(bruto, BufferJSON.reviver)) }
   // fotos de uma mensagem: a própria foto ou, se for vídeo, alguns quadros dele
   async baixarFotos (m) {
