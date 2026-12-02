@@ -9,7 +9,8 @@ Um só repositório e um só serviço no Render para toda a família:
 ## Infraestrutura
 - GitHub: darlandapieve-wq/giroauto (branch main)
 - Render: UM serviço web "giroauto", Docker, plano free, Virginia, auto-deploy na main (cota grátis: 750 h/mês para o workspace inteiro; ver "Serviço único e cota do Render")
-- O serviço antigo "giroauto-repasse" será desativado depois que o monorepo estiver validado
+- Desde 02/12/2026 23:12 UTC o Repasse roda DENTRO do serviço "giroauto" (v2.24, processo filho). O serviço antigo "giroauto-repasse" está SUSPENSO: NUNCA reativá-lo com o Repasse interno ligado. Excluí-lo só com ordem do Darlan.
+- O código do Repasse em produção é o de repasse/ deste repositório. O repositório giroauto-repasse ficou só como histórico: deploys dele não têm mais efeito.
 - Supabase: desde 08/11/2026 (15:56 UTC) o Repasse também usa o projeto único "giroauto" (ver "Banco de dados único"). O projeto "giroauto-repasse" ficou congelado como referência e será pausado após a validação.
 - Variáveis de ambiente dos dois apps ficam no mesmo serviço, com prefixos (LOJA_*, REPASSE_*)
 
@@ -109,7 +110,12 @@ O schema "public" dos dois projetos está vazio. Supabase Auth não é usado (0 
 - Montar o Repasse como Router no mesmo processo (ver "Decisão: Express no monorepo") continua sendo o objetivo de longo prazo; o processo filho é a etapa intermediária.
 - O código do Repasse passa a ser mantido em repasse/ deste repositório. O repo giroauto-repasse fica só como histórico.
 
-### Troca (cutover) — fazer com o Darlan, depois de 01/12 (serviços precisam estar ativos)
+### Troca (cutover) — FEITA em 02/12/2026 (roteiro original abaixo, mantido como histórico)
+- Feita sem suspender antes: deploy da v2.24.0 com REPASSE_DATABASE_URL criada; o Repasse interno ficou em "aguardando a trava" (mesmo banco) até o giroauto-repasse ser suspenso. Ao suspender, ele liberou a trava e o interno conectou em 6 s, sem QR code (23:12:44 → 23:12:50 UTC).
+- Deploy normal do serviço único (v2.24.1, 23:24 UTC): o filho do servidor que saía liberou a trava e o do novo conectou em 13 s.
+- Memória logo após a troca: Loja ~100 MB + Repasse ~130 MB.
+- v2.24.0/2.24.1 acrescentaram: EMBUTIDO=1 (o Repasse interno nunca abre sem ADMIN_SENHA), vigia de memória do filho (REPASSE_RSS_MAX_MB=300 em 2 medições ou REPASSE_RSS_TETO_MB=380 → reinício controlado, sem logout), /health com o estado do Repasse, restauração da Loja que tenta de novo se o Supabase cair.
+- Roteiro original:
 1. No serviço giroauto, criar: REPASSE_INTERNO=1, REPASSE_DATABASE_URL, REPASSE_ADMIN_SENHA, REPASSE_ANTHROPIC_API_KEY, REPASSE_TZ_LOCAL (valores do giroauto-repasse; cópia em C:\Backups\giroauto\2026-11-08\variaveis.txt) e conferir GIRO_SSO_SEGREDO. Mudar variável pela API não faz deploy.
 2. Suspender o serviço giroauto-repasse no painel do Render (SIGTERM: end() sem logout e trava liberada).
 3. Merge da branch unificar-repasse na main → deploy do giroauto. O Repasse interno pega a trava (mesmo banco, mesma kv) e conecta sem QR code.
@@ -145,7 +151,7 @@ O schema "public" dos dois projetos está vazio. Supabase Auth não é usado (0 
 ## Estado atual / Pendências
 - Levantamento de dados concluído (ver "Onde estão os dados hoje").
 - BANCO UNIFICADO (etapa 2 do plano) em 08/11/2026: o Repasse usa o schema repasse do projeto giroauto desde 15:56 UTC. WhatsApp reconectou sem QR code; conferência da cópia: 31 medidas idênticas (linhas e md5 de todas as tabelas, wa_auth, c1:creds, fotos, sequências, estrutura). Schema repasse não exposto pela API (anon/authenticated sem acesso). Projeto giroauto com 183 MB.
-- Serviços continuam SEPARADOS no Render (giroauto e giroauto-repasse). O Fotos segue falando com o Repasse por HTTP (REPASSE_URL sem mudança).
+- (Histórico até 02/12/2026: serviços SEPARADOS no Render. Hoje o Repasse roda dentro do giroauto e o Fotos fala com ele pelo REPASSE_URL interno, http://127.0.0.1:10001.)
 - 1ª tentativa (14:43–15:05 UTC): abortada sem perda; o resume do Render ignora variável nova e não existe deploy de serviço suspenso.
 - 2ª tentativa (15:45–15:57 UTC), com a v0.8.0 do Repasse e o interruptor WHATSAPP_DESLIGADO (ver "Lições do Render").
 - Durante a 2ª tentativa, o servidor reativado no banco antigo (WhatsApp desligado, ~1,5 min) rodou a limpeza automática do app e apagou lá 16 mensagens com mais de 4 dias. Estão preservadas no dump C:\Backups\giroauto\2026-11-08\corte2\repasse-final.dump e na cópia. Nenhuma exclusão foi feita à mão no banco antigo.
@@ -175,11 +181,13 @@ O schema "public" dos dois projetos está vazio. Supabase Auth não é usado (0 
   - Menu lateral sem rolagem (sem quadro da extensão e sem nome da loja quando há logo); comando de voz flutuante também no computador.
 - Limpeza do giro_private (08/11/2026, autorizada pelo Darlan): apagados 13.823 registros removidos e vazios (~1,5 MB).
   - Backup em C:\Backups\giroauto\2026-11-08\limpeza-giro_private\removidos-vazios.csv. Os 385 arquivos ativos conferidos idênticos antes e depois.
-  - Eles voltam a se acumular: giro_commit marca a linha temporária como removida em vez de apagá-la. Corrigir com uma migration (pedir ordem).
-- Pendente (Fase 2): tirar as fotos do Repasse de dentro do banco (hoje original + versão com placa borrada, ~121 MB).
-- Pendente: juntar a tela Resultados ao Painel ou à Gestão (por ora ficou agrupada em "Acompanhar").
-- Pendente: proteção contra sobrescrita no deploy (Loja/Fotos).
-- Pendente: medir a memória do Repasse com a v0.8.0 antes de pensar em unificar os serviços.
+  - Corrigido em 02/12/2026 (migration 20261202230000_giro_commit_apaga_temporario: apaga a linha temporária). Mais 285 vazios limpos, com backup em C:\Backups\giroauto\2026-12-02\limpeza-giro_private\ (ativos conferidos idênticos antes e depois).
+- Suspensão de novembro: a cota de 750 h do Render acabou em 24/11 (Repasse 24 h + Loja); os dois serviços ficaram suspensos até 01/12. Em 01/12, das 01:12 às 14:24 UTC, o Supabase ficou inacessível e os dois reiniciaram em ciclo.
+- Serviço único (v2.24.0, 02/12/2026) e Loja v2.24.1 (02/12/2026): proteção contra sobrescrita no deploy (versão updated_at da cópia; 1º envio só 90 s após ligar; GIROAUTO_BACKUP_INICIO_MS) e Resultados como aba da Gestão (saiu do menu).
+- Monitoramento: tarefa agendada "giroauto-monitor-uso" (app Claude, às 9 h nos dias 1, 6, 11, 16, 21, 26 e 31) mede Render, Supabase e erros de cota e grava em C:\Backups\giroauto\monitoramento\AAAA-MM-DD.md. Só lê; sugere ações.
+- PROBLEMA ABERTO (Repasse/WhatsApp, anterior à unificação): desde 01/12 nenhuma mensagem de grupo foi gravada (última em repasse.mensagens: 01/12 02:47 UTC; último anúncio: 24/11). O diagnóstico da 0.9.4 mostra que o WhatsApp só entrega mensagens como "atrasadas" a cada reconexão ("novas 0 · atrasadas 44") e o vigia reconecta a cada 40 min. Investigar em repasse/ (há um teste de atualização do Baileys não commitado em C:\Projetos\giroauto-repasse).
+- Pendente (Fase 2): tirar as fotos do Repasse de dentro do banco (hoje ~62 MB em repasse.fotos; banco total 199 MB de 500 MB em 02/12).
+- Pendente: pausar o projeto Supabase giroauto-repasse (com ordem do Darlan; nunca excluir).
 
 ## Lições do Render (verificadas em 08/11/2026)
 - "Resume" reinicia o deploy existente com as variáveis daquele deploy: uma variável alterada com o serviço suspenso NÃO entra no resume.
